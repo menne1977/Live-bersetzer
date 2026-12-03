@@ -1,0 +1,211 @@
+package de.dtm.uebersetzer;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.*;
+
+import org.json.JSONArray;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.util.ArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class MainActivity extends Activity {
+    // Anzeigename, Erkennungs-Locale, Übersetzungs-Code
+    static final String[][] LANGS = {
+        {"Deutsch", "de-DE", "de"}, {"Englisch", "en-US", "en"}, {"Spanisch", "es-ES", "es"},
+        {"Französisch", "fr-FR", "fr"}, {"Italienisch", "it-IT", "it"}, {"Türkisch", "tr-TR", "tr"},
+        {"Russisch", "ru-RU", "ru"}, {"Polnisch", "pl-PL", "pl"},
+        {"Arabisch (Hocharabisch)", "ar-SA", "ar"}, {"Arabisch (Ägyptisch)", "ar-EG", "ar"},
+        {"Arabisch (Levante, z. B. Libanon)", "ar-LB", "ar"}, {"Arabisch (Golf, z. B. VAE)", "ar-AE", "ar"},
+        {"Arabisch (Irak)", "ar-IQ", "ar"}, {"Arabisch (Marokkanisch)", "ar-MA", "ar"},
+        {"Japanisch", "ja-JP", "ja"}
+    };
+
+    Spinner spSrc, spTgt;
+    Button btn;
+    TextView status, live;
+    LinearLayout history;
+    SpeechRecognizer rec;
+    boolean running = false;
+    final Handler ui = new Handler(Looper.getMainLooper());
+    final ExecutorService net = Executors.newSingleThreadExecutor(); // hält die Reihenfolge
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(32, 48, 32, 24);
+
+        TextView title = new TextView(this);
+        title.setText("🎙️ Live Übersetzer");
+        title.setTextSize(22);
+        root.addView(title);
+
+        ArrayList<String> names = new ArrayList<>();
+        for (String[] l : LANGS) names.add(l[0]);
+        ArrayAdapter<String> ad = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names);
+
+        root.addView(label("Du sprichst"));
+        spSrc = new Spinner(this); spSrc.setAdapter(ad); root.addView(spSrc);
+        root.addView(label("Übersetzen nach"));
+        spTgt = new Spinner(this); spTgt.setAdapter(ad); spTgt.setSelection(1); root.addView(spTgt);
+
+        LinearLayout row = new LinearLayout(this);
+        btn = new Button(this); btn.setText("▶ Start");
+        Button swap = new Button(this); swap.setText("⇄");
+        row.addView(btn, new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(swap, new LinearLayout.LayoutParams(-2, -2));
+        root.addView(row);
+
+        status = new TextView(this); status.setText("Bereit."); root.addView(status);
+        live = new TextView(this); live.setTextSize(16); live.setTextColor(Color.GRAY);
+        live.setTextDirection(View.TEXT_DIRECTION_ANY_RTL); root.addView(live);
+
+        ScrollView sv = new ScrollView(this);
+        history = new LinearLayout(this); history.setOrientation(LinearLayout.VERTICAL);
+        sv.addView(history);
+        root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        setContentView(root);
+
+        btn.setOnClickListener(v -> { if (running) stop("Gestoppt."); else start(); });
+        swap.setOnClickListener(v -> {
+            int s = spSrc.getSelectedItemPosition();
+            spSrc.setSelection(spTgt.getSelectedItemPosition());
+            spTgt.setSelection(s);
+            if (running) stop("Gestoppt.");
+        });
+    }
+
+    TextView label(String t) { TextView v = new TextView(this); v.setText(t); v.setPadding(0, 16, 0, 0); return v; }
+
+    void start() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1);
+            return;
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            setStatus("Keine Spracherkennung auf dem Handy. Bitte die Google-App aktualisieren/aktivieren.", true);
+            return;
+        }
+        running = true;
+        btn.setText("⏹ Stopp");
+        setStatus("Höre zu… (" + LANGS[spSrc.getSelectedItemPosition()][0] + " → " + LANGS[spTgt.getSelectedItemPosition()][0] + ")", false);
+        listen();
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
+        if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) start();
+        else setStatus("Mikrofon nicht erlaubt. Bitte in den Android-Einstellungen → Apps → Live Übersetzer → Berechtigungen erlauben.", true);
+    }
+
+    void listen() {
+        if (!running) return;
+        if (rec != null) rec.destroy();
+        rec = SpeechRecognizer.createSpeechRecognizer(this);
+        rec.setRecognitionListener(new RecognitionListener() {
+            public void onReadyForSpeech(Bundle p) {}
+            public void onBeginningOfSpeech() {}
+            public void onRmsChanged(float f) {}
+            public void onBufferReceived(byte[] b) {}
+            public void onEndOfSpeech() {}
+            public void onEvent(int t, Bundle b) {}
+            public void onPartialResults(Bundle p) {
+                ArrayList<String> l = p.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                if (l != null && !l.isEmpty()) live.setText(l.get(0));
+            }
+            public void onResults(Bundle r) {
+                ArrayList<String> l = r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                live.setText("");
+                if (l != null && !l.isEmpty()) translateAndShow(l.get(0));
+                ui.postDelayed(MainActivity.this::listen, 150);
+            }
+            public void onError(int e) {
+                if (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                        || e == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
+                    ui.postDelayed(MainActivity.this::listen, 300);
+                    return;
+                }
+                String m;
+                switch (e) {
+                    case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS: m = "Mikrofon nicht erlaubt (Android-Einstellungen → Apps → Berechtigungen)."; break;
+                    case SpeechRecognizer.ERROR_NETWORK:
+                    case SpeechRecognizer.ERROR_NETWORK_TIMEOUT: m = "Spracherkennung braucht Internet."; break;
+                    case 12: case 13: m = "Diese Sprache wird auf dem Handy nicht unterstützt. Wähle z. B. Hocharabisch."; break;
+                    case SpeechRecognizer.ERROR_AUDIO: m = "Mikrofon-Fehler."; break;
+                    default: m = "Erkennungsfehler (Code " + e + ").";
+                }
+                stop(m);
+                setStatus(m, true);
+            }
+        });
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, LANGS[spSrc.getSelectedItemPosition()][1]);
+        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+        i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+        rec.startListening(i);
+    }
+
+    void stop(String msg) {
+        running = false;
+        ui.removeCallbacksAndMessages(null);
+        if (rec != null) { rec.destroy(); rec = null; }
+        btn.setText("▶ Start");
+        live.setText("");
+        setStatus(msg, false);
+    }
+
+    void setStatus(String m, boolean err) { status.setText(m); status.setTextColor(err ? Color.RED : Color.DKGRAY); }
+
+    void translateAndShow(String text) {
+        final String from = LANGS[spSrc.getSelectedItemPosition()][2];
+        final String to = LANGS[spTgt.getSelectedItemPosition()][2];
+        final TextView o = new TextView(this), t = new TextView(this);
+        o.setText(text); o.setTextColor(Color.GRAY);
+        t.setText("…"); t.setTextSize(19); t.setPadding(0, 0, 0, 24);
+        o.setTextDirection(View.TEXT_DIRECTION_ANY_RTL);
+        t.setTextDirection(View.TEXT_DIRECTION_ANY_RTL);
+        history.addView(o, 0); history.addView(t, 1);
+        net.execute(() -> {
+            String res;
+            try { res = from.equals(to) ? text : google(text, from, to); }
+            catch (Exception e) { res = "⚠️ Übersetzung fehlgeschlagen: " + e.getMessage(); }
+            final String r = res;
+            ui.post(() -> t.setText(r));
+        });
+    }
+
+    static String google(String text, String from, String to) throws Exception {
+        URL u = new URL("https://translate.googleapis.com/translate_a/single?client=gtx&dt=t&sl=" + from
+                + "&tl=" + to + "&q=" + URLEncoder.encode(text, "UTF-8"));
+        HttpURLConnection c = (HttpURLConnection) u.openConnection();
+        c.setConnectTimeout(8000); c.setReadTimeout(8000);
+        c.setRequestProperty("User-Agent", "Mozilla/5.0");
+        BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
+        StringBuilder sb = new StringBuilder(); String line;
+        while ((line = br.readLine()) != null) sb.append(line);
+        JSONArray a = new JSONArray(sb.toString()).getJSONArray(0);
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < a.length(); i++) out.append(a.getJSONArray(i).getString(0));
+        return out.toString();
+    }
+
+    @Override protected void onDestroy() { super.onDestroy(); if (rec != null) rec.destroy(); net.shutdownNow(); }
+}

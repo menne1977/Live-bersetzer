@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live-Übersetzung</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: #f4f5f7; color: #1b1d22; min-height: 100vh;
+  }
+  @media (prefers-color-scheme: dark) {
+    body { background: #14161a; color: #e8eaee; }
+    .card { background: #1f2227 !important; border-color: #2e333b !important; }
+    select, textarea { background: #181a1f !important; color: #e8eaee !important; border-color: #3a404a !important; }
+    .muted { color: #9aa3b2 !important; }
+  }
+  header { padding: 16px 16px 8px; }
+  h1 { font-size: 1.3rem; margin: 0; }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 0 12px 40px; }
+  .card {
+    background: #fff; border: 1px solid #dde1e7; border-radius: 14px;
+    padding: 14px; margin-bottom: 12px;
+  }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .row > * { flex: 1 1 140px; }
+  label { font-size: .85rem; color: #5b6370; display: block; margin-bottom: 4px; }
+  select, textarea {
+    width: 100%; font-size: 1rem; padding: 10px; border-radius: 10px;
+    border: 1px solid #c9ced6; background: #fff; color: inherit;
+  }
+  textarea { min-height: 70px; resize: vertical; }
+  button {
+    font-size: 1.05rem; padding: 14px 18px; border-radius: 12px; border: 0;
+    background: #2563eb; color: #fff; font-weight: 600; cursor: pointer; width: 100%;
+  }
+  button.stop { background: #dc2626; }
+  button.secondary { background: #64748b; }
+  button:disabled { opacity: .5; cursor: default; }
+  .status { font-size: .9rem; margin-top: 8px; min-height: 1.2em; }
+  .live-orig { font-size: 1.1rem; min-height: 1.5em; color: #5b6370; font-style: italic; }
+  .entry { border-top: 1px solid #e6e9ee; padding: 10px 0; }
+  .entry:first-child { border-top: 0; }
+  .orig { font-size: .95rem; color: #5b6370; }
+  .trans { font-size: 1.15rem; margin-top: 4px; font-weight: 500; }
+  /* Arabisch & Co. von rechts nach links darstellen */
+  [dir="auto"], .orig, .trans, .live-orig, textarea { unicode-bidi: plaintext; }
+  .muted { color: #5b6370; font-size: .85rem; }
+  .err { color: #dc2626; }
+  .swap { width: auto; padding: 8px 12px; font-size: .95rem; flex: 0 0 auto; }
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>🎙️ Live-Übersetzung</h1></div></header>
+<div class="wrap">
+
+  <div class="card">
+    <div class="row">
+      <div>
+        <label for="src">Du sprichst</label>
+        <select id="src">
+          <option value="de-DE|de">Deutsch</option>
+          <option value="en-US|en">Englisch</option>
+          <option value="es-ES|es">Spanisch</option>
+          <option value="fr-FR|fr">Französisch</option>
+          <option value="it-IT|it">Italienisch</option>
+          <option value="tr-TR|tr">Türkisch</option>
+          <option value="ru-RU|ru">Russisch</option>
+          <option value="pl-PL|pl">Polnisch</option>
+          <option value="ar-SA|ar">Arabisch (Hocharabisch)</option>
+          <option value="ar-EG|ar">Arabisch (Ägyptisch)</option>
+          <option value="ar-LB|ar">Arabisch (Levante, z. B. Libanon)</option>
+          <option value="ar-AE|ar">Arabisch (Golf, z. B. VAE)</option>
+          <option value="ar-IQ|ar">Arabisch (Irak)</option>
+          <option value="ar-MA|ar">Arabisch (Marokkanisch)</option>
+          <option value="ja-JP|ja">Japanisch</option>
+        </select>
+      </div>
+      <button class="swap secondary" id="swap" title="Sprachen tauschen">⇄</button>
+      <div>
+        <label for="tgt">Übersetzen nach</label>
+        <select id="tgt">
+          <option value="de-DE|de">Deutsch</option>
+          <option value="en-US|en" selected>Englisch</option>
+          <option value="es-ES|es">Spanisch</option>
+          <option value="fr-FR|fr">Französisch</option>
+          <option value="it-IT|it">Italienisch</option>
+          <option value="tr-TR|tr">Türkisch</option>
+          <option value="ru-RU|ru">Russisch</option>
+          <option value="pl-PL|pl">Polnisch</option>
+          <option value="ar-SA|ar">Arabisch (Hocharabisch)</option>
+          <option value="ar-EG|ar">Arabisch (Ägyptisch)</option>
+          <option value="ar-LB|ar">Arabisch (Levante, z. B. Libanon)</option>
+          <option value="ar-AE|ar">Arabisch (Golf, z. B. VAE)</option>
+          <option value="ar-IQ|ar">Arabisch (Irak)</option>
+          <option value="ar-MA|ar">Arabisch (Marokkanisch)</option>
+          <option value="ja-JP|ja">Japanisch</option>
+        </select>
+      </div>
+    </div>
+    <div style="margin-top:12px">
+      <button id="toggle">▶ Start</button>
+      <div class="status muted" id="status">Bereit. Tippe auf Start und sprich.</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="muted">Live erkannt:</div>
+    <div class="live-orig" id="interim" dir="auto">&nbsp;</div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <strong>Verlauf</strong>
+      <button class="secondary" id="clear" style="width:auto;padding:8px 12px;font-size:.9rem">Leeren</button>
+    </div>
+    <div id="history" style="margin-top:8px"></div>
+  </div>
+
+  <div class="card">
+    <label for="manual">Text eingeben oder per Tastatur-Mikrofon diktieren (wird live übersetzt):</label>
+    <textarea id="manual" dir="auto" placeholder="Text hier eingeben…"></textarea>
+    <div class="trans" id="manualOut" dir="auto" style="margin-top:8px"></div>
+    <div style="margin-top:8px"><button class="secondary" id="manualBtn">Übersetzen</button></div>
+  </div>
+
+  <p class="muted">Hinweis: Spracherkennung funktioniert am besten mit Google Chrome (Android/Desktop). Die Übersetzung nutzt Google Translate, bei Ausfall MyMemory. Die Seite muss im Browser geöffnet sein, nicht als eingebettete Vorschau, damit Mikrofon und Internet funktionieren.</p>
+</div>
+
+<script>
+window.addEventListener('error', function (e) {
+  var el = document.getElementById('status');
+  if (el) { el.textContent = 'Fehler: ' + e.message; el.className = 'status err'; }
+});
+(function () {
+  const $ = id => document.getElementById(id);
+  const src = $('src'), tgt = $('tgt'), toggle = $('toggle'), statusEl = $('status');
+  const interim = $('interim'), history = $('history'), manual = $('manual');
+
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec = null, running = false, fatal = '', queue = Promise.resolve();
+
+  function setStatus(msg, isErr) {
+    statusEl.textContent = msg;
+    statusEl.className = 'status ' + (isErr ? 'err' : 'muted');
+  }
+
+  function srcInfo() { const [bcp, code] = src.value.split('|'); return { bcp, code }; }
+
+  async function viaGoogle(text, from, to) {
+    const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&dt=t&sl=' +
+      encodeURIComponent(from) + '&tl=' + encodeURIComponent(to) + '&q=' + encodeURIComponent(text);
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const d = await res.json();
+    return d[0].map(x => x[0]).join('');
+  }
+  async function viaMyMemory(text, from, to) {
+    const url = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text) +
+      '&langpair=' + encodeURIComponent(from + '|' + to);
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const d = await res.json();
+    if (d.responseStatus && Number(d.responseStatus) !== 200) throw new Error(d.responseDetails || 'Fehler');
+    const t = (d.responseData && d.responseData.translatedText) || '';
+    if (/MYMEMORY WARNING/i.test(t)) throw new Error('Tageslimit erreicht');
+    return t;
+  }
+  async function translate(text, from, to) {
+    const clean = text.trim().slice(0, 450);
+    if (!clean) return '';
+    try { return await viaGoogle(clean, from, to); }
+    catch (e1) { return await viaMyMemory(clean, from, to); }
+  }
+
+  function addEntry(original, translated) {
+    const div = document.createElement('div');
+    div.className = 'entry';
+    const o = document.createElement('div'); o.className = 'orig'; o.dir = 'auto'; o.textContent = original;
+    const t = document.createElement('div'); t.className = 'trans'; t.dir = 'auto'; t.textContent = translated;
+    div.append(o, t);
+    history.prepend(div);
+  }
+
+  // Übersetzungen nacheinander abarbeiten, damit die Reihenfolge stimmt
+  function enqueue(text) {
+    const { code } = srcInfo();
+    const to = tgt.value.split('|')[1];
+    queue = queue.then(async () => {
+      try {
+        const out = code === to ? text : await translate(text, code, to);
+        addEntry(text, out || '(keine Übersetzung)');
+      } catch (e) {
+        addEntry(text, '⚠️ Übersetzung fehlgeschlagen: ' + e.message);
+      }
+    });
+  }
+
+  function startRec() {
+    rec = new SR();
+    rec.lang = srcInfo().bcp;
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.onresult = e => {
+      let fin = '', inter = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        if (r.isFinal) fin += r[0].transcript; else inter += r[0].transcript;
+      }
+      interim.textContent = inter || ' ';
+      if (fin.trim()) { enqueue(fin); interim.textContent = ' '; }
+    };
+    rec.onerror = e => {
+      const msg = {
+        'not-allowed': 'Mikrofon nicht erlaubt. In Chrome: Schloss-Symbol → Berechtigungen → Mikrofon erlauben. In einem App-Viewer (z. B. HTML Ordner) fehlt die Mikrofon-Berechtigung oder die Spracherkennung – dann in Chrome öffnen.',
+        'service-not-allowed': 'Spracherkennung ist in diesem Browser/Viewer nicht erlaubt. Bitte in Google Chrome öffnen.',
+        'language-not-supported': 'Diese Sprache wird von der Spracherkennung nicht unterstützt. Wähle z. B. Hocharabisch.',
+        'network': 'Spracherkennung braucht Internet. Verbindung prüfen.',
+        'audio-capture': 'Kein Mikrofon gefunden.'
+      }[e.error];
+      if (e.error === 'no-speech' || e.error === 'aborted') return;
+      fatal = msg || ('Fehler bei der Erkennung: ' + e.error);
+      stop(true);
+    };
+    rec.onend = () => {
+      if (running) { try { startRec(); } catch (_) { stop(); } }
+    };
+    try { rec.start(); } catch (_) {}
+  }
+
+  function start() {
+    if (!SR) { setStatus('Keine Spracherkennung in diesem Browser. Nutze unten das Textfeld mit dem Mikrofon deiner Tastatur.', true); return; }
+    running = true; fatal = '';
+    toggle.textContent = '⏹ Stopp';
+    toggle.classList.add('stop');
+    setStatus('Höre zu… (' + src.options[src.selectedIndex].text + ' → ' + tgt.options[tgt.selectedIndex].text + ')');
+    startRec();
+  }
+
+  function stop(keepMsg) {
+    running = false;
+    toggle.textContent = '▶ Start';
+    toggle.classList.remove('stop');
+    interim.textContent = ' ';
+    if (rec) { try { rec.stop(); } catch (_) {} }
+    if (keepMsg && fatal) setStatus(fatal, true); else setStatus('Gestoppt.');
+  }
+
+  toggle.addEventListener('click', () => running ? stop() : start());
+
+  $('swap').addEventListener('click', () => {
+    const s = src.value;
+    src.value = tgt.value;
+    tgt.value = s;
+    if (running) { stop(); }
+  });
+
+  $('clear').addEventListener('click', () => { history.innerHTML = ''; });
+
+  $('manualBtn').addEventListener('click', () => {
+    const text = manual.value;
+    if (text.trim()) enqueue(text);
+    manual.value = '';
+  });
+
+  // Live-Übersetzung beim Tippen/Diktieren (Mikrofon-Taste der Handy-Tastatur)
+  let timer = null;
+  manual.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const text = manual.value.trim();
+      if (!text) { $('manualOut').textContent = ''; return; }
+      try {
+        const to = tgt.value.split('|')[1], from = srcInfo().code;
+        $('manualOut').textContent = from === to ? text : await translate(text, from, to);
+      } catch (e) { $('manualOut').textContent = '⚠️ ' + e.message; }
+    }, 700);
+  });
+
+  if (!SR) setStatus('Mikrofon-Knopf geht hier nicht (kein Chrome). Nutze unten das Textfeld mit dem Mikrofon deiner Tastatur – das übersetzt live.', true);
+})();
+</script>
+</body>
+</html>
