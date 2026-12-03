@@ -11,6 +11,8 @@ import android.os.Looper;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
@@ -23,6 +25,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.util.ArrayList;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -43,6 +46,10 @@ public class MainActivity extends Activity {
     TextView status, live;
     LinearLayout history;
     SpeechRecognizer rec;
+    TextToSpeech tts;
+    boolean ttsReady = false;
+    int pending = 0;
+    CheckBox cbSpeak;
     boolean running = false;
     final Handler ui = new Handler(Looper.getMainLooper());
     final ExecutorService net = Executors.newSingleThreadExecutor(); // hält die Reihenfolge
@@ -73,6 +80,15 @@ public class MainActivity extends Activity {
         row.addView(btn, new LinearLayout.LayoutParams(0, -2, 1f));
         row.addView(swap, new LinearLayout.LayoutParams(-2, -2));
         root.addView(row);
+
+        cbSpeak = new CheckBox(this); cbSpeak.setText("Übersetzung vorlesen (Stimme in der Zielsprache)"); cbSpeak.setChecked(true);
+        root.addView(cbSpeak);
+        tts = new TextToSpeech(this, st -> ttsReady = (st == TextToSpeech.SUCCESS));
+        tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+            public void onStart(String id) {}
+            public void onDone(String id) { spoken(); }
+            public void onError(String id) { spoken(); }
+        });
 
         status = new TextView(this); status.setText("Bereit."); root.addView(status);
         live = new TextView(this); live.setTextSize(16); live.setTextColor(Color.GRAY);
@@ -116,7 +132,7 @@ public class MainActivity extends Activity {
     }
 
     void listen() {
-        if (!running) return;
+        if (!running || pending > 0) return;
         if (rec != null) rec.destroy();
         rec = SpeechRecognizer.createSpeechRecognizer(this);
         rec.setRecognitionListener(new RecognitionListener() {
@@ -167,6 +183,8 @@ public class MainActivity extends Activity {
         running = false;
         ui.removeCallbacksAndMessages(null);
         if (rec != null) { rec.destroy(); rec = null; }
+        pending = 0;
+        if (tts != null) tts.stop();
         btn.setText("▶ Start");
         live.setText("");
         setStatus(msg, false);
@@ -188,7 +206,28 @@ public class MainActivity extends Activity {
             try { res = from.equals(to) ? text : google(text, from, to); }
             catch (Exception e) { res = "⚠️ Übersetzung fehlgeschlagen: " + e.getMessage(); }
             final String r = res;
-            ui.post(() -> t.setText(r));
+            ui.post(() -> { t.setText(r); if (!r.startsWith("⚠️")) speak(r, to); });
+        });
+    }
+
+    void speak(String text, String langCode) {
+        if (!cbSpeak.isChecked() || !ttsReady) return;
+        int r = tts.setLanguage(Locale.forLanguageTag(langCode));
+        if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+            setStatus("Keine Stimme für diese Sprache. Android-Einstellungen → Text-to-Speech → Google-Stimme installieren.", true);
+            return;
+        }
+        // Mikrofon aus, solange gesprochen wird (sonst hört die App sich selbst)
+        if (rec != null) { rec.destroy(); rec = null; }
+        live.setText("");
+        pending++;
+        tts.speak(text, TextToSpeech.QUEUE_ADD, null, "u" + System.nanoTime());
+    }
+
+    void spoken() {
+        ui.post(() -> {
+            if (pending > 0) pending--;
+            if (pending == 0 && running) ui.postDelayed(this::listen, 400);
         });
     }
 
@@ -207,5 +246,5 @@ public class MainActivity extends Activity {
         return out.toString();
     }
 
-    @Override protected void onDestroy() { super.onDestroy(); if (rec != null) rec.destroy(); net.shutdownNow(); }
+    @Override protected void onDestroy() { super.onDestroy(); if (rec != null) rec.destroy(); if (tts != null) tts.shutdown(); net.shutdownNow(); }
 }
