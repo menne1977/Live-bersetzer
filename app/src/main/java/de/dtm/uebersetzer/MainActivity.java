@@ -50,7 +50,7 @@ public class MainActivity extends Activity {
     TextToSpeech tts;
     boolean ttsReady = false;
     int pending = 0;
-    CheckBox cbSpeak;
+    CheckBox cbSpeak, cbCont;
     String lastText = null, lastLang = null;
     boolean running = false;
     final Handler ui = new Handler(Looper.getMainLooper());
@@ -85,6 +85,8 @@ public class MainActivity extends Activity {
 
         cbSpeak = new CheckBox(this); cbSpeak.setText("Übersetzung vorlesen (Stimme in der Zielsprache)"); cbSpeak.setChecked(true);
         root.addView(cbSpeak);
+        cbCont = new CheckBox(this); cbCont.setText("Dauerhaft zuhören (sonst nur ein Satz pro Start)");
+        root.addView(cbCont);
         tts = new TextToSpeech(this, st -> ttsReady = (st == TextToSpeech.SUCCESS));
         tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
             public void onStart(String id) {}
@@ -165,11 +167,13 @@ public class MainActivity extends Activity {
                 ArrayList<String> l = r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                 live.setText("");
                 if (l != null && !l.isEmpty()) translateAndShow(l.get(0));
-                ui.postDelayed(MainActivity.this::listen, 150);
+                if (cbCont.isChecked()) ui.postDelayed(MainActivity.this::listen, 150);
+                else finishOneShot("Fertig. Für den nächsten Satz wieder auf Start drücken.");
             }
             public void onError(int e) {
                 if (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
                         || e == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
+                    if (!cbCont.isChecked()) { finishOneShot("Nichts gehört. Nochmal auf Start drücken."); return; }
                     if (rec != null) rec.cancel();
                     ui.postDelayed(MainActivity.this::listen, 600);
                     return;
@@ -212,6 +216,16 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
     }
 
+    void finishOneShot(String msg) {
+        running = false;
+        beep(false);
+        ui.removeCallbacksAndMessages(null);
+        if (rec != null) { rec.destroy(); rec = null; }
+        btn.setText("▶ Start");
+        live.setText("");
+        setStatus(msg, false);
+    }
+
     void stop(String msg) {
         running = false;
         beep(false);
@@ -247,7 +261,7 @@ public class MainActivity extends Activity {
     void stopSpeaking() {
         tts.stop();
         pending = 0;
-        if (running) ui.postDelayed(this::listen, 300);
+        if (running && cbCont.isChecked()) ui.postDelayed(this::listen, 300);
     }
 
     void speak(String text, String langCode, boolean force) {
@@ -267,7 +281,7 @@ public class MainActivity extends Activity {
     void spoken() {
         ui.post(() -> {
             if (pending > 0) pending--;
-            if (pending == 0 && running) ui.postDelayed(this::listen, 400);
+            if (pending == 0 && running && cbCont.isChecked()) ui.postDelayed(this::listen, 400);
         });
     }
 
