@@ -50,6 +50,7 @@ public class MainActivity extends Activity {
     boolean ttsReady = false;
     int pending = 0;
     CheckBox cbSpeak;
+    String lastText = null, lastLang = null;
     boolean running = false;
     final Handler ui = new Handler(Looper.getMainLooper());
     final ExecutorService net = Executors.newSingleThreadExecutor(); // hält die Reihenfolge
@@ -89,6 +90,18 @@ public class MainActivity extends Activity {
             public void onDone(String id) { spoken(); }
             public void onError(String id) { spoken(); }
         });
+
+        LinearLayout row2 = new LinearLayout(this);
+        Button bPlay = new Button(this); bPlay.setText("🔊 Play");
+        Button bStop = new Button(this); bStop.setText("⏸ Sprache aus");
+        Button bClear = new Button(this); bClear.setText("🗑 Löschen");
+        row2.addView(bPlay, new LinearLayout.LayoutParams(0, -2, 1f));
+        row2.addView(bStop, new LinearLayout.LayoutParams(0, -2, 1f));
+        row2.addView(bClear, new LinearLayout.LayoutParams(0, -2, 1f));
+        root.addView(row2);
+        bPlay.setOnClickListener(v -> { if (lastText != null) speak(lastText, lastLang, true); });
+        bStop.setOnClickListener(v -> stopSpeaking());
+        bClear.setOnClickListener(v -> { stopSpeaking(); history.removeAllViews(); live.setText(""); lastText = null; });
 
         status = new TextView(this); status.setText("Bereit."); root.addView(status);
         live = new TextView(this); live.setTextSize(16); live.setTextColor(Color.GRAY);
@@ -206,12 +219,18 @@ public class MainActivity extends Activity {
             try { res = from.equals(to) ? text : google(text, from, to); }
             catch (Exception e) { res = "⚠️ Übersetzung fehlgeschlagen: " + e.getMessage(); }
             final String r = res;
-            ui.post(() -> { t.setText(r); if (!r.startsWith("⚠️")) speak(r, to); });
+            ui.post(() -> { t.setText(r); if (!r.startsWith("⚠️")) { lastText = r; lastLang = to; speak(r, to, false); t.setOnClickListener(v -> speak(r, to, true)); } });
         });
     }
 
-    void speak(String text, String langCode) {
-        if (!cbSpeak.isChecked() || !ttsReady) return;
+    void stopSpeaking() {
+        tts.stop();
+        pending = 0;
+        if (running) ui.postDelayed(this::listen, 300);
+    }
+
+    void speak(String text, String langCode, boolean force) {
+        if ((!force && !cbSpeak.isChecked()) || !ttsReady) return;
         int r = tts.setLanguage(Locale.forLanguageTag(langCode));
         if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
             setStatus("Keine Stimme für diese Sprache. Android-Einstellungen → Text-to-Speech → Google-Stimme installieren.", true);
