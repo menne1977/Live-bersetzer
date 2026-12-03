@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -134,6 +135,7 @@ public class MainActivity extends Activity {
             return;
         }
         running = true;
+        beep(true);
         btn.setText("⏹ Stopp");
         setStatus("Höre zu… (" + LANGS[spSrc.getSelectedItemPosition()][0] + " → " + LANGS[spTgt.getSelectedItemPosition()][0] + ")", false);
         listen();
@@ -146,7 +148,7 @@ public class MainActivity extends Activity {
 
     void listen() {
         if (!running || pending > 0) return;
-        if (rec != null) rec.destroy();
+        if (rec != null) { rec.cancel(); rec.startListening(buildIntent()); return; }
         rec = SpeechRecognizer.createSpeechRecognizer(this);
         rec.setRecognitionListener(new RecognitionListener() {
             public void onReadyForSpeech(Bundle p) {}
@@ -168,7 +170,8 @@ public class MainActivity extends Activity {
             public void onError(int e) {
                 if (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
                         || e == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
-                    ui.postDelayed(MainActivity.this::listen, 300);
+                    if (rec != null) rec.cancel();
+                    ui.postDelayed(MainActivity.this::listen, 600);
                     return;
                 }
                 String m;
@@ -184,16 +187,34 @@ public class MainActivity extends Activity {
                 setStatus(m, true);
             }
         });
+        rec.startListening(buildIntent());
+    }
+
+    Intent buildIntent() {
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, LANGS[spSrc.getSelectedItemPosition()][1]);
         i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
         i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
-        rec.startListening(i);
+        // längere Pause erlaubt, damit nicht nach jedem Atemzug neu gestartet wird
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L);
+        return i;
+    }
+
+    void beep(boolean mute) {
+        // Start-/Stopp-Pieps der Spracherkennung stummschalten, solange die App zuhört
+        try {
+            AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+            int d = mute ? AudioManager.ADJUST_MUTE : AudioManager.ADJUST_UNMUTE;
+            am.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, d, 0);
+            am.adjustStreamVolume(AudioManager.STREAM_SYSTEM, d, 0);
+        } catch (Exception ignored) {}
     }
 
     void stop(String msg) {
         running = false;
+        beep(false);
         ui.removeCallbacksAndMessages(null);
         if (rec != null) { rec.destroy(); rec = null; }
         pending = 0;
@@ -237,7 +258,7 @@ public class MainActivity extends Activity {
             return;
         }
         // Mikrofon aus, solange gesprochen wird (sonst hört die App sich selbst)
-        if (rec != null) { rec.destroy(); rec = null; }
+        if (rec != null) rec.cancel();
         live.setText("");
         pending++;
         tts.speak(text, TextToSpeech.QUEUE_ADD, null, "u" + System.nanoTime());
@@ -265,5 +286,5 @@ public class MainActivity extends Activity {
         return out.toString();
     }
 
-    @Override protected void onDestroy() { super.onDestroy(); if (rec != null) rec.destroy(); if (tts != null) tts.shutdown(); net.shutdownNow(); }
+    @Override protected void onDestroy() { super.onDestroy(); beep(false); if (rec != null) rec.destroy(); if (tts != null) tts.shutdown(); net.shutdownNow(); }
 }
