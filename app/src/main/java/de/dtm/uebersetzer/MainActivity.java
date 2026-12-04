@@ -41,7 +41,34 @@ public class MainActivity extends Activity {
         {"Arabisch (Hocharabisch)", "ar-SA", "ar"}, {"Arabisch (Ägyptisch)", "ar-EG", "ar"},
         {"Arabisch (Levante, z. B. Libanon)", "ar-LB", "ar"}, {"Arabisch (Golf, z. B. VAE)", "ar-AE", "ar"},
         {"Arabisch (Irak)", "ar-IQ", "ar"}, {"Arabisch (Marokkanisch)", "ar-MA", "ar"},
-        {"Japanisch", "ja-JP", "ja"}
+        {"Japanisch", "ja-JP", "ja"},
+        {"Niederländisch", "nl-NL", "nl"},
+        {"Portugiesisch", "pt-PT", "pt"},
+        {"Griechisch", "el-GR", "el"},
+        {"Schwedisch", "sv-SE", "sv"},
+        {"Dänisch", "da-DK", "da"},
+        {"Norwegisch", "nb-NO", "no"},
+        {"Finnisch", "fi-FI", "fi"},
+        {"Tschechisch", "cs-CZ", "cs"},
+        {"Slowakisch", "sk-SK", "sk"},
+        {"Ungarisch", "hu-HU", "hu"},
+        {"Rumänisch", "ro-RO", "ro"},
+        {"Bulgarisch", "bg-BG", "bg"},
+        {"Kroatisch", "hr-HR", "hr"},
+        {"Serbisch", "sr-RS", "sr"},
+        {"Bosnisch", "bs-BA", "bs"},
+        {"Slowenisch", "sl-SI", "sl"},
+        {"Mazedonisch", "mk-MK", "mk"},
+        {"Albanisch", "sq-AL", "sq"},
+        {"Ukrainisch", "uk-UA", "uk"},
+        {"Belarussisch", "be-BY", "be"},
+        {"Litauisch", "lt-LT", "lt"},
+        {"Lettisch", "lv-LV", "lv"},
+        {"Estnisch", "et-EE", "et"},
+        {"Isländisch", "is-IS", "is"},
+        {"Irisch", "ga-IE", "ga"},
+        {"Maltesisch", "mt-MT", "mt"},
+        {"Katalanisch", "ca-ES", "ca"}
     };
 
     Spinner spSrc, spTgt;
@@ -53,6 +80,8 @@ public class MainActivity extends Activity {
     boolean ttsReady = false;
     int pending = 0;
     CheckBox cbSpeak, cbCont;
+    SeekBar sbRate;
+    TextView rateLbl;
     String lastText = null, lastLang = null;
     boolean running = false;
     final Handler ui = new Handler(Looper.getMainLooper());
@@ -87,6 +116,18 @@ public class MainActivity extends Activity {
 
         cbSpeak = new CheckBox(this); cbSpeak.setText("Übersetzung vorlesen (Stimme in der Zielsprache)"); cbSpeak.setChecked(true);
         root.addView(cbSpeak);
+        rateLbl = new TextView(this);
+        sbRate = new SeekBar(this); sbRate.setMax(150); sbRate.setProgress(50);
+        rateLbl.setText("Sprechgeschwindigkeit: 100 %");
+        sbRate.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
+                rateLbl.setText("Sprechgeschwindigkeit: " + Math.round(rate() * 100) + " %");
+            }
+            public void onStartTrackingTouch(SeekBar sb) {}
+            public void onStopTrackingTouch(SeekBar sb) {}
+        });
+        root.addView(rateLbl);
+        root.addView(sbRate);
         cbCont = new CheckBox(this); cbCont.setText("Dauerhaft zuhören (sonst nur ein Satz pro Start)");
         root.addView(cbCont);
         tts = new TextToSpeech(this, st -> ttsReady = (st == TextToSpeech.SUCCESS));
@@ -98,7 +139,7 @@ public class MainActivity extends Activity {
 
         LinearLayout row2 = new LinearLayout(this);
         Button bPlay = new Button(this); bPlay.setText("🔊 Play");
-        Button bStop = new Button(this); bStop.setText("⏸ Sprache aus");
+        Button bStop = new Button(this); bStop.setText("⏹ Stop");
         Button bClear = new Button(this); bClear.setText("🗑 Löschen");
         row2.addView(bPlay, new LinearLayout.LayoutParams(0, -2, 1f));
         row2.addView(bStop, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -265,6 +306,8 @@ public class MainActivity extends Activity {
         });
     }
 
+    float rate() { return 0.5f + sbRate.getProgress() / 100f; }
+
     void stopSpeaking() {
         tts.stop();
         pending = 0;
@@ -282,6 +325,7 @@ public class MainActivity extends Activity {
         if (rec != null) rec.cancel();
         live.setText("");
         pending++;
+        tts.setSpeechRate(rate());
         tts.speak(text, TextToSpeech.QUEUE_ADD, null, "u" + System.nanoTime());
     }
 
