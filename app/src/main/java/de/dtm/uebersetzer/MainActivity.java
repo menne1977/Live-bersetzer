@@ -27,13 +27,15 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     // Anzeigename, Erkennungs-Locale, Übersetzungs-Code
     static final String[][] LANGS = {
-        {"Deutsch", "de-DE", "de"}, {"Englisch", "en-US", "en"}, {"Spanisch", "es-ES", "es"},
+        {"Deutsch", "de-DE", "de"}, {"Deutsch (Thüringer Mundart)", "de-DE", "de-TH"}, {"Englisch", "en-US", "en"}, {"Spanisch", "es-ES", "es"},
         {"Französisch", "fr-FR", "fr"}, {"Italienisch", "it-IT", "it"}, {"Türkisch", "tr-TR", "tr"},
         {"Russisch", "ru-RU", "ru"}, {"Polnisch", "pl-PL", "pl"},
         {"Arabisch (Hocharabisch)", "ar-SA", "ar"}, {"Arabisch (Ägyptisch)", "ar-EG", "ar"},
@@ -251,7 +253,12 @@ public class MainActivity extends Activity {
         history.addView(o, 0); history.addView(t, 1);
         net.execute(() -> {
             String res;
-            try { res = from.equals(to) ? text : google(text, from, to); }
+            try {
+                String f = from.equals("de-TH") ? "de" : from;
+                String tt = to.equals("de-TH") ? "de" : to;
+                String base = f.equals(tt) ? text : google(text, f, tt);
+                res = to.equals("de-TH") ? thueringer(base) : base;
+            }
             catch (Exception e) { res = "⚠️ Übersetzung fehlgeschlagen: " + e.getMessage(); }
             final String r = res;
             ui.post(() -> { t.setText(r); if (!r.startsWith("⚠️")) { lastText = r; lastLang = to; speak(r, to, false); t.setOnClickListener(v -> speak(r, to, true)); } });
@@ -266,7 +273,7 @@ public class MainActivity extends Activity {
 
     void speak(String text, String langCode, boolean force) {
         if ((!force && !cbSpeak.isChecked()) || !ttsReady) return;
-        int r = tts.setLanguage(Locale.forLanguageTag(langCode));
+        int r = tts.setLanguage(Locale.forLanguageTag(langCode.equals("de-TH") ? "de" : langCode));
         if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
             setStatus("Keine Stimme für diese Sprache. Android-Einstellungen → Text-to-Speech → Google-Stimme installieren.", true);
             return;
@@ -283,6 +290,33 @@ public class MainActivity extends Activity {
             if (pending > 0) pending--;
             if (pending == 0 && running && cbCont.isChecked()) ui.postDelayed(this::listen, 400);
         });
+    }
+
+    // Einfache Umschrift in Thüringer Mundart (Näherung per Wortersetzung, kein echtes Dialekt-Modell)
+    static final String[][] THUERINGER = {
+        {"nicht wahr", "gelle"}, {"ein bisschen", "e bissl"}, {"ein wenig", "e bissl"},
+        {"guten tag", "gudn Dach"}, {"guten morgen", "gudn Morchen"}, {"guten abend", "gudn Omd"},
+        {"hast du", "haste"}, {"bist du", "biste"}, {"mit dem", "mitm"},
+        {"ja", "nu"}, {"nicht", "nich"}, {"nichts", "nix"}, {"ein", "e"}, {"eine", "e"},
+        {"auch", "ooch"}, {"mal", "mol"}, {"aber", "ower"}, {"und", "un"}, {"schön", "scheen"},
+        {"junge", "Bub"}, {"mädchen", "Mädel"}, {"wirklich", "wärglich"}, {"tschüss", "mach's gut"},
+        {"das", "des"}, {"kein", "gee"}, {"keine", "gee"}
+    };
+
+    static String thueringer(String s) {
+        for (String[] r : THUERINGER) {
+            Matcher m = Pattern.compile("\\b" + r[0] + "\\b",
+                Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE | Pattern.UNICODE_CHARACTER_CLASS).matcher(s);
+            StringBuffer sb = new StringBuffer();
+            while (m.find()) {
+                String w = r[1];
+                if (Character.isUpperCase(m.group().charAt(0))) w = Character.toUpperCase(w.charAt(0)) + w.substring(1);
+                m.appendReplacement(sb, Matcher.quoteReplacement(w));
+            }
+            m.appendTail(sb);
+            s = sb.toString();
+        }
+        return s.replaceAll("(?i)\\boder\\?", "gelle?");
     }
 
     static String google(String text, String from, String to) throws Exception {
